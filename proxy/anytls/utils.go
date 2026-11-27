@@ -1,6 +1,7 @@
 package anytls
 
 import (
+	"fmt"
 	"io"
 
 	"github.com/xtls/xray-core/common/buf"
@@ -53,17 +54,20 @@ func discardBytes(br *buf.BufferedReader, length int) error {
 	return nil
 }
 
+// readText reads a text frame payload. Unlike a single buf.Extend, it must
+// accept lengths above buf.Size (8192): settings / padding-scheme frames can
+// exceed one buffer (fra1 crash: Extend(0x2430) -> panic "extending out of bound").
 func readText(br *buf.BufferedReader, length int) (string, error) {
 	if length <= 0 {
 		return "", nil
 	}
-	body := buf.New()
-	bodyBytes := body.Extend(int32(length))
-	if _, err := io.ReadFull(br, bodyBytes); err != nil {
-		body.Release()
+	// Frame length is uint16; reject anything larger as protocol abuse.
+	if length > 65535 {
+		return "", fmt.Errorf("anytls: text frame too large: %d", length)
+	}
+	raw := make([]byte, length)
+	if _, err := io.ReadFull(br, raw); err != nil {
 		return "", err
 	}
-	text := string(bodyBytes)
-	body.Release()
-	return text, nil
+	return string(raw), nil
 }
